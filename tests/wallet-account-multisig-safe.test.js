@@ -326,7 +326,7 @@ describe('WalletAccountMultisigSafe', () => {
       account._signTypedData = jest.fn().mockResolvedValue('0xmocksignature')
       account._coordinator = createMockCoordinator()
       account._safeAddress = MOCK_SAFE_ADDRESS
-      account.isDeployed = jest.fn().mockResolvedValue(true)
+      account._threshold = 1
       account.validateSignerIsOwner = jest.fn().mockResolvedValue(undefined)
 
       const result = await account.sign('Hello!')
@@ -2008,8 +2008,6 @@ describe('WalletAccountMultisigSafe', () => {
       }
       const EXPECTED_ADD_OWNER_D_THRESHOLD_3 = '0x0d582f1300000000000000000000000074b455d1fe2dd6a23326a8b7ba8e9354597542050000000000000000000000000000000000000000000000000000000000000003'
       const EXPECTED_REMOVE_OWNER_C_THRESHOLD_3 = '0xf8dc5dd9000000000000000000000000cc81e04bada16def9e1afb027b859bec42be49db000000000000000000000000df2f05d9cf7efb23e4da160d1a0934d04c445ef30000000000000000000000000000000000000000000000000000000000000003'
-      const EXPECTED_SWAP_OWNER_C_TO_D = '0xe318b52b000000000000000000000000cc81e04bada16def9e1afb027b859bec42be49db000000000000000000000000df2f05d9cf7efb23e4da160d1a0934d04c445ef300000000000000000000000074b455d1fe2dd6a23326a8b7ba8e935459754205'
-      const EXPECTED_CHANGE_THRESHOLD_2 = '0x694e80c30000000000000000000000000000000000000000000000000000000000000002'
       const GET_OWNERS_CALL = { method: 'eth_call', params: [{ to: MOCK_SAFE_ADDRESS, data: '0xa0e67e2b' }, 'latest'] }
       const GET_THRESHOLD_CALL = { method: 'eth_call', params: [{ to: MOCK_SAFE_ADDRESS, data: '0xe75235b8' }, 'latest'] }
 
@@ -2111,6 +2109,8 @@ describe('WalletAccountMultisigSafe', () => {
       })
 
       test('removeOwner without explicit threshold computes prevOwner from fresh on-chain owners and uses the fresh threshold', async () => {
+        onChainOwners = [OWNER_A, OWNER_B, OWNER_C, OWNER_D]
+
         const result = await governanceAccount.removeOwner(OWNER_C)
 
         expect(providerRequestMock).toHaveBeenCalledWith(GET_THRESHOLD_CALL, undefined)
@@ -2209,6 +2209,8 @@ describe('WalletAccountMultisigSafe', () => {
       })
 
       test('swapOwner uses fresh on-chain owners and threshold when proposing', async () => {
+        const EXPECTED_SWAP_OWNER_C_TO_D = '0xe318b52b000000000000000000000000cc81e04bada16def9e1afb027b859bec42be49db000000000000000000000000df2f05d9cf7efb23e4da160d1a0934d04c445ef300000000000000000000000074b455d1fe2dd6a23326a8b7ba8e935459754205'
+
         const result = await governanceAccount.swapOwner(OWNER_C, OWNER_D)
 
         expect(providerRequestMock).toHaveBeenCalledWith(GET_OWNERS_CALL, undefined)
@@ -2229,6 +2231,8 @@ describe('WalletAccountMultisigSafe', () => {
       })
 
       test('changeThreshold uses fresh on-chain owners and threshold when proposing', async () => {
+        const EXPECTED_CHANGE_THRESHOLD_2 = '0x694e80c30000000000000000000000000000000000000000000000000000000000000002'
+
         const result = await governanceAccount.changeThreshold(2)
 
         expect(providerRequestMock).toHaveBeenCalledWith(GET_OWNERS_CALL, undefined)
@@ -2250,6 +2254,7 @@ describe('WalletAccountMultisigSafe', () => {
 
       test('addOwner rejects when the signer was removed on-chain after initial caching', async () => {
         onChainOwners = [OWNER_B, OWNER_C]
+        onChainThreshold = 2
 
         const promise = governanceAccount.addOwner(OWNER_D)
 
@@ -2257,6 +2262,7 @@ describe('WalletAccountMultisigSafe', () => {
         await expect(promise).rejects.toMatchObject({
           message: `Signer ${OWNER_A} is not an owner of Safe ${MOCK_SAFE_ADDRESS}. Current owners: ${OWNER_B}, ${OWNER_C}`
         })
+        expect(providerRequestMock).toHaveBeenCalledWith(GET_THRESHOLD_CALL, undefined)
         expect(providerRequestMock).toHaveBeenCalledWith(GET_OWNERS_CALL, undefined)
         expect(createUserOperationSpy).not.toHaveBeenCalled()
         expect(coordinator.submitProposal).not.toHaveBeenCalled()
