@@ -1767,7 +1767,7 @@ describe('WalletAccountMultisigSafe', () => {
         const createOwnerChangeAccount = (config) => {
           const erc20Account = createErc20Account(config)
           erc20Account._getSmartAccount = jest.fn().mockResolvedValue(createMockSmartAccount())
-          erc20Account._owners = [ACCOUNT.address]
+          erc20Account.isDeployed = jest.fn().mockResolvedValue(true)
           return erc20Account
         }
 
@@ -2108,7 +2108,7 @@ describe('WalletAccountMultisigSafe', () => {
         })
       })
 
-      test('removeOwner without explicit threshold computes prevOwner from fresh on-chain owners and uses the fresh threshold', async () => {
+      test('removeOwner without explicit threshold encodes the fresh on-chain threshold instead of the stale cached value', async () => {
         onChainOwners = [OWNER_A, OWNER_B, OWNER_C, OWNER_D]
 
         const result = await governanceAccount.removeOwner(OWNER_C)
@@ -2130,7 +2130,7 @@ describe('WalletAccountMultisigSafe', () => {
         })
       })
 
-      test('removeOwner with explicit threshold encodes the requested threshold with fresh prevOwner and governance state', async () => {
+      test('removeOwner with explicit threshold encodes the requested threshold while proposing against fresh on-chain governance state', async () => {
         const EXPECTED_REMOVE_OWNER_C_THRESHOLD_2 = '0xf8dc5dd9000000000000000000000000cc81e04bada16def9e1afb027b859bec42be49db000000000000000000000000df2f05d9cf7efb23e4da160d1a0934d04c445ef30000000000000000000000000000000000000000000000000000000000000002'
 
         const result = await governanceAccount.removeOwner(OWNER_C, { threshold: 2 })
