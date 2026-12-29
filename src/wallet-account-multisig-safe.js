@@ -441,6 +441,8 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
     const { threshold: newThreshold, ...config } = options
     const maxFee = this._getMaxFee(config, 'transactionMaxFee')
 
+    this._resetState()
+
     const smartAccount = await this._getSmartAccount()
     const threshold = newThreshold || await this.getThreshold()
 
@@ -466,6 +468,8 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
   async removeOwner (ownerAddress, options = {}) {
     const { threshold: newThreshold, ...config } = options
     const maxFee = this._getMaxFee(config, 'transactionMaxFee')
+
+    this._resetState()
 
     const smartAccount = await this._getSmartAccount()
     const currentThreshold = await this.getThreshold()
@@ -497,6 +501,8 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
   async swapOwner (oldOwnerAddress, newOwnerAddress, config) {
     const maxFee = this._getMaxFee(config, 'transactionMaxFee')
 
+    this._resetState()
+
     const smartAccount = await this._getSmartAccount()
 
     const metaTransactions = await smartAccount.createSwapOwnerMetaTransactions(
@@ -525,6 +531,8 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
   async changeThreshold (newThreshold, config) {
     const maxFee = this._getMaxFee(config, 'transactionMaxFee')
 
+    this._resetState()
+
     const smartAccount = await this._getSmartAccount()
 
     const metaTransaction = smartAccount.createChangeThresholdMetaTransaction(newThreshold)
@@ -550,6 +558,8 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
    */
   async updateOwners (newOwners, newThreshold, config) {
     const maxFee = this._getMaxFee(config, 'transactionMaxFee')
+
+    this._resetState()
 
     const smartAccount = await this._getSmartAccount()
     const currentOwners = await this.getOwners()

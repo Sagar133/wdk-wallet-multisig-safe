@@ -18,9 +18,9 @@ import { readFileSync } from 'node:fs'
 
 import * as bip39 from 'bip39'
 
-import { TypedDataEncoder } from 'ethers'
+import { AbiCoder, TypedDataEncoder } from 'ethers'
 
-import { AbstractionKitError, ENTRYPOINT_V6, Erc7677Paymaster } from 'abstractionkit'
+import { AbstractionKitError, ENTRYPOINT_V6, Erc7677Paymaster, SafeAccountV0_2_0 as SafeAccount020 } from 'abstractionkit'
 
 import { afterEach, beforeEach, describe, expect, test, jest } from '@jest/globals'
 
@@ -1767,7 +1767,7 @@ describe('WalletAccountMultisigSafe', () => {
         const createOwnerChangeAccount = (config) => {
           const erc20Account = createErc20Account(config)
           erc20Account._getSmartAccount = jest.fn().mockResolvedValue(createMockSmartAccount())
-          erc20Account._owners = [ACCOUNT.address]
+          erc20Account.isDeployed = jest.fn().mockResolvedValue(true)
           return erc20Account
         }
 
@@ -1904,7 +1904,7 @@ describe('WalletAccountMultisigSafe', () => {
       account._getProposalTypedData = jest.fn().mockReturnValue(MOCK_SAFE_OP_TYPED_DATA)
       account._coordinator = createMockCoordinator()
       account._safeAddress = MOCK_SAFE_ADDRESS
-      account._threshold = 1
+      account.isDeployed = jest.fn().mockResolvedValue(true)
       account.validateSignerIsOwner = jest.fn().mockResolvedValue(undefined)
     })
 
@@ -1945,7 +1945,7 @@ describe('WalletAccountMultisigSafe', () => {
     test('updateOwners removing the head after an add uses the added owner as prevOwner, not the sentinel', async () => {
       const THIRD_OWNER = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8'
       const NEW_OWNER = '0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65'
-      account._owners = [ACCOUNT.address, ACCOUNT_2.address, THIRD_OWNER]
+      mockSmartAccount.getOwners.mockResolvedValue([ACCOUNT.address, ACCOUNT_2.address, THIRD_OWNER])
 
       const result = await account.updateOwners([NEW_OWNER, ACCOUNT_2.address, THIRD_OWNER], 1)
 
@@ -1956,12 +1956,317 @@ describe('WalletAccountMultisigSafe', () => {
 
     test('updateOwners recomputes prevOwner across sequential removals so the second targets the surviving predecessor', async () => {
       const THIRD_OWNER = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8'
-      account._owners = [ACCOUNT.address, ACCOUNT_2.address, THIRD_OWNER]
+      mockSmartAccount.getOwners.mockResolvedValue([ACCOUNT.address, ACCOUNT_2.address, THIRD_OWNER])
 
       await account.updateOwners([ACCOUNT.address], 1)
 
       expect(mockSmartAccount.createStandardRemoveOwnerMetaTransaction).toHaveBeenNthCalledWith(1, ACCOUNT_2.address, 1, ACCOUNT.address)
       expect(mockSmartAccount.createStandardRemoveOwnerMetaTransaction).toHaveBeenNthCalledWith(2, THIRD_OWNER, 1, ACCOUNT.address)
+    })
+
+    describe('when on-chain governance state changes externally', () => {
+      const GOVERNANCE_SEED = 'cook voyage document eight skate token alien guide drink uncle term abuse'
+      const OWNER_A = '0x405005C7c4422390F4B334F64Cf20E0b767131d0'
+      const OWNER_B = '0xcC81e04BadA16DEf9e1AFB027B859bec42BE49dB'
+      const OWNER_C = '0xdf2F05D9CF7EFB23e4dA160d1A0934D04C445EF3'
+      const OWNER_D = '0x74b455D1FE2DD6A23326A8B7bA8e935459754205'
+      const SAFE_4337_MODULE_ADDRESS = '0xa581c4A4DB7175302464fF3C06380BC3270b4037'
+      const DUMMY_DEPLOYED_BYTECODE = '0x6080604052'
+      const DUMMY_GOVERNANCE_USER_OP = {
+        sender: MOCK_SAFE_ADDRESS,
+        nonce: 0n,
+        initCode: '0x',
+        callData: '0x',
+        callGasLimit: 100_000n,
+        verificationGasLimit: 200_000n,
+        preVerificationGas: 50_000n,
+        maxFeePerGas: 1_000_000_000n,
+        maxPriorityFeePerGas: 1_000_000_000n,
+        paymasterAndData: '0x',
+        signature: '0x'
+      }
+      const EXPECTED_PROPOSAL_ID = '0x8bd60c0af7721ee468ef72a2f820ba837db4d1bdded91221a748cbd7e4952626'
+      const EXPECTED_SIGNATURE = '0x91ac462cccff1077681db5241c5e7562af5416074f96be7ffa92e837454de57e430ac83840646eaa5d17ce15355507b27ac11ac52ace9d72b7b3afed4e41a5991c'
+      const EXPECTED_PROPOSAL_PAYLOAD = {
+        entryPoint: ENTRYPOINT_V6,
+        moduleAddress: SAFE_4337_MODULE_ADDRESS,
+        safeAddress: MOCK_SAFE_ADDRESS,
+        userOperation: {
+          sender: MOCK_SAFE_ADDRESS,
+          nonce: '0',
+          initCode: '0x',
+          callData: '0x',
+          callGasLimit: '100000',
+          verificationGasLimit: '200000',
+          preVerificationGas: '50000',
+          maxFeePerGas: '1000000000',
+          maxPriorityFeePerGas: '1000000000',
+          paymasterAndData: '0x',
+          signature: EXPECTED_SIGNATURE
+        },
+        options: { validAfter: 0, validUntil: 0 }
+      }
+      const EXPECTED_ADD_OWNER_D_THRESHOLD_3 = '0x0d582f1300000000000000000000000074b455d1fe2dd6a23326a8b7ba8e9354597542050000000000000000000000000000000000000000000000000000000000000003'
+      const EXPECTED_REMOVE_OWNER_C_THRESHOLD_3 = '0xf8dc5dd9000000000000000000000000cc81e04bada16def9e1afb027b859bec42be49db000000000000000000000000df2f05d9cf7efb23e4da160d1a0934d04c445ef30000000000000000000000000000000000000000000000000000000000000003'
+      const GET_OWNERS_CALL = { method: 'eth_call', params: [{ to: MOCK_SAFE_ADDRESS, data: '0xa0e67e2b' }, 'latest'] }
+      const GET_THRESHOLD_CALL = { method: 'eth_call', params: [{ to: MOCK_SAFE_ADDRESS, data: '0xe75235b8' }, 'latest'] }
+
+      const providerRequestMock = jest.fn()
+      const provider = { request: providerRequestMock }
+
+      let onChainOwners
+      let onChainThreshold
+      let coordinator
+      let createUserOperationSpy
+      let governanceAccount
+
+      beforeEach(async () => {
+        onChainOwners = [OWNER_A, OWNER_B]
+        onChainThreshold = 2
+
+        const abiCoder = AbiCoder.defaultAbiCoder()
+        providerRequestMock.mockReset()
+        providerRequestMock.mockImplementation(async ({ method, params }) => {
+          if (method === 'eth_getCode') {
+            return DUMMY_DEPLOYED_BYTECODE
+          }
+          if (method === 'eth_call' && params[0].data === '0xa0e67e2b') {
+            return abiCoder.encode(['address[]'], [onChainOwners])
+          }
+          if (method === 'eth_call' && params[0].data === '0xe75235b8') {
+            return abiCoder.encode(['uint256'], [onChainThreshold])
+          }
+          throw new Error(`Unexpected RPC call: ${method}`)
+        })
+
+        coordinator = createMockCoordinator()
+        createUserOperationSpy = jest.spyOn(SafeAccount020.prototype, 'createUserOperation')
+          .mockImplementation(async () => ({ ...DUMMY_GOVERNANCE_USER_OP }))
+
+        governanceAccount = new WalletAccountMultisigSafe(GOVERNANCE_SEED, "0'/0/0", {
+          provider,
+          coordinator,
+          bundlerUrl: MOCK_CONFIG.bundlerUrl,
+          chainId: MOCK_CONFIG.chainId,
+          useNativeCoins: true,
+          safeOptions: { safeAddress: MOCK_SAFE_ADDRESS }
+        })
+
+        // Prime cached owners and threshold before an external on-chain governance change.
+        await governanceAccount.getOwners()
+        await governanceAccount.getThreshold()
+        providerRequestMock.mockClear()
+
+        onChainOwners = [OWNER_A, OWNER_B, OWNER_C]
+        onChainThreshold = 3
+      })
+
+      afterEach(() => {
+        jest.restoreAllMocks()
+        governanceAccount.dispose()
+      })
+
+      test('addOwner without explicit threshold encodes the fresh on-chain threshold instead of the stale cached value', async () => {
+        const result = await governanceAccount.addOwner(OWNER_D)
+
+        expect(providerRequestMock).toHaveBeenCalledWith(GET_THRESHOLD_CALL, undefined)
+        expect(providerRequestMock).toHaveBeenCalledWith(GET_OWNERS_CALL, undefined)
+        expect(createUserOperationSpy).toHaveBeenCalledWith(
+          [{ to: MOCK_SAFE_ADDRESS, value: 0n, data: EXPECTED_ADD_OWNER_D_THRESHOLD_3 }],
+          provider,
+          MOCK_CONFIG.bundlerUrl,
+          { expectedSigners: [OWNER_A, OWNER_B, OWNER_C] }
+        )
+        expect(coordinator.submitProposal).toHaveBeenCalledWith(EXPECTED_PROPOSAL_ID, EXPECTED_PROPOSAL_PAYLOAD)
+        expect(result).toEqual({
+          proposalId: EXPECTED_PROPOSAL_ID,
+          confirmations: 1,
+          threshold: 3,
+          status: 'pending'
+        })
+      })
+
+      test('addOwner with explicit threshold encodes the requested threshold while proposing against fresh on-chain governance state', async () => {
+        const EXPECTED_ADD_OWNER_D_THRESHOLD_2 = '0x0d582f1300000000000000000000000074b455d1fe2dd6a23326a8b7ba8e9354597542050000000000000000000000000000000000000000000000000000000000000002'
+
+        const result = await governanceAccount.addOwner(OWNER_D, { threshold: 2 })
+
+        expect(providerRequestMock).toHaveBeenCalledWith(GET_THRESHOLD_CALL, undefined)
+        expect(providerRequestMock).toHaveBeenCalledWith(GET_OWNERS_CALL, undefined)
+        expect(createUserOperationSpy).toHaveBeenCalledWith(
+          [{ to: MOCK_SAFE_ADDRESS, value: 0n, data: EXPECTED_ADD_OWNER_D_THRESHOLD_2 }],
+          provider,
+          MOCK_CONFIG.bundlerUrl,
+          { expectedSigners: [OWNER_A, OWNER_B, OWNER_C] }
+        )
+        expect(coordinator.submitProposal).toHaveBeenCalledWith(EXPECTED_PROPOSAL_ID, EXPECTED_PROPOSAL_PAYLOAD)
+        expect(result).toEqual({
+          proposalId: EXPECTED_PROPOSAL_ID,
+          confirmations: 1,
+          threshold: 3,
+          status: 'pending'
+        })
+      })
+
+      test('removeOwner without explicit threshold encodes the fresh on-chain threshold instead of the stale cached value', async () => {
+        onChainOwners = [OWNER_A, OWNER_B, OWNER_C, OWNER_D]
+
+        const result = await governanceAccount.removeOwner(OWNER_C)
+
+        expect(providerRequestMock).toHaveBeenCalledWith(GET_THRESHOLD_CALL, undefined)
+        expect(providerRequestMock).toHaveBeenCalledWith(GET_OWNERS_CALL, undefined)
+        expect(createUserOperationSpy).toHaveBeenCalledWith(
+          [{ to: MOCK_SAFE_ADDRESS, value: 0n, data: EXPECTED_REMOVE_OWNER_C_THRESHOLD_3 }],
+          provider,
+          MOCK_CONFIG.bundlerUrl,
+          { expectedSigners: [OWNER_A, OWNER_B, OWNER_C] }
+        )
+        expect(coordinator.submitProposal).toHaveBeenCalledWith(EXPECTED_PROPOSAL_ID, EXPECTED_PROPOSAL_PAYLOAD)
+        expect(result).toEqual({
+          proposalId: EXPECTED_PROPOSAL_ID,
+          confirmations: 1,
+          threshold: 3,
+          status: 'pending'
+        })
+      })
+
+      test('removeOwner with explicit threshold encodes the requested threshold while proposing against fresh on-chain governance state', async () => {
+        const EXPECTED_REMOVE_OWNER_C_THRESHOLD_2 = '0xf8dc5dd9000000000000000000000000cc81e04bada16def9e1afb027b859bec42be49db000000000000000000000000df2f05d9cf7efb23e4da160d1a0934d04c445ef30000000000000000000000000000000000000000000000000000000000000002'
+
+        const result = await governanceAccount.removeOwner(OWNER_C, { threshold: 2 })
+
+        expect(providerRequestMock).toHaveBeenCalledWith(GET_THRESHOLD_CALL, undefined)
+        expect(providerRequestMock).toHaveBeenCalledWith(GET_OWNERS_CALL, undefined)
+        expect(createUserOperationSpy).toHaveBeenCalledWith(
+          [{ to: MOCK_SAFE_ADDRESS, value: 0n, data: EXPECTED_REMOVE_OWNER_C_THRESHOLD_2 }],
+          provider,
+          MOCK_CONFIG.bundlerUrl,
+          { expectedSigners: [OWNER_A, OWNER_B, OWNER_C] }
+        )
+        expect(coordinator.submitProposal).toHaveBeenCalledWith(EXPECTED_PROPOSAL_ID, EXPECTED_PROPOSAL_PAYLOAD)
+        expect(result).toEqual({
+          proposalId: EXPECTED_PROPOSAL_ID,
+          confirmations: 1,
+          threshold: 3,
+          status: 'pending'
+        })
+      })
+
+      test('updateOwners diffs against fresh on-chain owners and does not re-add an already added owner', async () => {
+        const result = await governanceAccount.updateOwners([OWNER_A, OWNER_B, OWNER_C, OWNER_D], 3)
+
+        expect(providerRequestMock).toHaveBeenCalledWith(GET_OWNERS_CALL, undefined)
+        expect(providerRequestMock).toHaveBeenCalledWith(GET_THRESHOLD_CALL, undefined)
+        expect(createUserOperationSpy).toHaveBeenCalledWith(
+          [{ to: MOCK_SAFE_ADDRESS, value: 0n, data: EXPECTED_ADD_OWNER_D_THRESHOLD_3 }],
+          provider,
+          MOCK_CONFIG.bundlerUrl,
+          { expectedSigners: [OWNER_A, OWNER_B, OWNER_C] }
+        )
+        expect(coordinator.submitProposal).toHaveBeenCalledWith(EXPECTED_PROPOSAL_ID, EXPECTED_PROPOSAL_PAYLOAD)
+        expect(result).toEqual({
+          proposalId: EXPECTED_PROPOSAL_ID,
+          confirmations: 1,
+          threshold: 3,
+          status: 'pending'
+        })
+      })
+
+      test('updateOwners removes owners added externally when omitted from the desired owner list', async () => {
+        const result = await governanceAccount.updateOwners([OWNER_A, OWNER_B, OWNER_D], 3)
+
+        expect(providerRequestMock).toHaveBeenCalledWith(GET_OWNERS_CALL, undefined)
+        expect(providerRequestMock).toHaveBeenCalledWith(GET_THRESHOLD_CALL, undefined)
+        expect(createUserOperationSpy).toHaveBeenCalledWith(
+          [
+            { to: MOCK_SAFE_ADDRESS, value: 0n, data: EXPECTED_ADD_OWNER_D_THRESHOLD_3 },
+            { to: MOCK_SAFE_ADDRESS, value: 0n, data: EXPECTED_REMOVE_OWNER_C_THRESHOLD_3 }
+          ],
+          provider,
+          MOCK_CONFIG.bundlerUrl,
+          { expectedSigners: [OWNER_A, OWNER_B, OWNER_C] }
+        )
+        expect(coordinator.submitProposal).toHaveBeenCalledWith(EXPECTED_PROPOSAL_ID, EXPECTED_PROPOSAL_PAYLOAD)
+        expect(result).toEqual({
+          proposalId: EXPECTED_PROPOSAL_ID,
+          confirmations: 1,
+          threshold: 3,
+          status: 'pending'
+        })
+      })
+
+      test('updateOwners throws when desired owners and threshold match the fresh on-chain state', async () => {
+        const promise = governanceAccount.updateOwners([OWNER_A, OWNER_B, OWNER_C], 3)
+
+        await expect(promise).rejects.toBeInstanceOf(ValueError)
+        await expect(promise).rejects.toMatchObject({
+          message: 'No changes to make - owners and threshold are the same'
+        })
+        expect(providerRequestMock).toHaveBeenCalledWith(GET_OWNERS_CALL, undefined)
+        expect(providerRequestMock).toHaveBeenCalledWith(GET_THRESHOLD_CALL, undefined)
+        expect(createUserOperationSpy).not.toHaveBeenCalled()
+        expect(coordinator.submitProposal).not.toHaveBeenCalled()
+      })
+
+      test('swapOwner uses fresh on-chain owners and threshold when proposing', async () => {
+        const EXPECTED_SWAP_OWNER_C_TO_D = '0xe318b52b000000000000000000000000cc81e04bada16def9e1afb027b859bec42be49db000000000000000000000000df2f05d9cf7efb23e4da160d1a0934d04c445ef300000000000000000000000074b455d1fe2dd6a23326a8b7ba8e935459754205'
+
+        const result = await governanceAccount.swapOwner(OWNER_C, OWNER_D)
+
+        expect(providerRequestMock).toHaveBeenCalledWith(GET_OWNERS_CALL, undefined)
+        expect(providerRequestMock).toHaveBeenCalledWith(GET_THRESHOLD_CALL, undefined)
+        expect(createUserOperationSpy).toHaveBeenCalledWith(
+          [{ to: MOCK_SAFE_ADDRESS, value: 0n, data: EXPECTED_SWAP_OWNER_C_TO_D }],
+          provider,
+          MOCK_CONFIG.bundlerUrl,
+          { expectedSigners: [OWNER_A, OWNER_B, OWNER_C] }
+        )
+        expect(coordinator.submitProposal).toHaveBeenCalledWith(EXPECTED_PROPOSAL_ID, EXPECTED_PROPOSAL_PAYLOAD)
+        expect(result).toEqual({
+          proposalId: EXPECTED_PROPOSAL_ID,
+          confirmations: 1,
+          threshold: 3,
+          status: 'pending'
+        })
+      })
+
+      test('changeThreshold uses fresh on-chain owners and threshold when proposing', async () => {
+        const EXPECTED_CHANGE_THRESHOLD_2 = '0x694e80c30000000000000000000000000000000000000000000000000000000000000002'
+
+        const result = await governanceAccount.changeThreshold(2)
+
+        expect(providerRequestMock).toHaveBeenCalledWith(GET_OWNERS_CALL, undefined)
+        expect(providerRequestMock).toHaveBeenCalledWith(GET_THRESHOLD_CALL, undefined)
+        expect(createUserOperationSpy).toHaveBeenCalledWith(
+          [{ to: MOCK_SAFE_ADDRESS, value: 0n, data: EXPECTED_CHANGE_THRESHOLD_2 }],
+          provider,
+          MOCK_CONFIG.bundlerUrl,
+          { expectedSigners: [OWNER_A, OWNER_B, OWNER_C] }
+        )
+        expect(coordinator.submitProposal).toHaveBeenCalledWith(EXPECTED_PROPOSAL_ID, EXPECTED_PROPOSAL_PAYLOAD)
+        expect(result).toEqual({
+          proposalId: EXPECTED_PROPOSAL_ID,
+          confirmations: 1,
+          threshold: 3,
+          status: 'pending'
+        })
+      })
+
+      test('addOwner rejects when the signer was removed on-chain after initial caching', async () => {
+        onChainOwners = [OWNER_B, OWNER_C]
+        onChainThreshold = 2
+
+        const promise = governanceAccount.addOwner(OWNER_D)
+
+        await expect(promise).rejects.toBeInstanceOf(InvalidSignerError)
+        await expect(promise).rejects.toMatchObject({
+          message: `Signer ${OWNER_A} is not an owner of Safe ${MOCK_SAFE_ADDRESS}. Current owners: ${OWNER_B}, ${OWNER_C}`
+        })
+        expect(providerRequestMock).toHaveBeenCalledWith(GET_THRESHOLD_CALL, undefined)
+        expect(providerRequestMock).toHaveBeenCalledWith(GET_OWNERS_CALL, undefined)
+        expect(createUserOperationSpy).not.toHaveBeenCalled()
+        expect(coordinator.submitProposal).not.toHaveBeenCalled()
+      })
     })
   })
 
