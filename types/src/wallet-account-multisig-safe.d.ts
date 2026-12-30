@@ -193,6 +193,7 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
      * @throws {NoSuchElementError} If no proposal exists for the given id.
      * @throws {ValueError} If the original proposal has no nonce to reuse.
      * @throws {HashMismatchError} If the proposal returned by the coordinator does not hash to the requested id.
+     * @throws {ValueError} If the proposal is for another Safe than this account.
      * @throws {ValueError} If the estimated fee exceeds the configured `transactionMaxFee`.
      * @throws {ValueError} If `transactionMaxFee` is set and the operation pays a non-zero fee in another payment mode or paymaster token than configured.
      * @throws {Error} If `transactionMaxFee` is set and the paymaster reports AA50 (the Safe cannot repay the paymaster).
@@ -211,6 +212,7 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
      * @throws {NoSuchElementError} If no proposal exists for the given id.
      * @throws {ValueError} If the proposal does not have enough confirmations to meet the threshold.
      * @throws {HashMismatchError} If the proposal returned by the coordinator does not hash to the requested id.
+     * @throws {ValueError} If the proposal is for another Safe than this account.
      * @throws {MaximumFeeExceededError} If the account configuration sets `transactionMaxFee` and the fee of the proposal exceeds it.
      * @throws {ValueError} If the account configuration sets `transactionMaxFee` and the proposal pays a non-zero fee in another payment mode or paymaster token than the account.
      * @throws {AbstractionKitError} If the operation uses a paymaster whose data cannot be decoded and the account is

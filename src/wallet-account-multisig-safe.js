@@ -14,7 +14,7 @@
 
 'use strict'
 
-import { TypedDataEncoder, getAddress } from 'ethers'
+import { TypedDataEncoder, getAddress, isAddress } from 'ethers'
 
 import { WalletAccountEvm } from '@tetherto/wdk-wallet-evm'
 
@@ -336,6 +336,7 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
    * @throws {InvalidSignerError} If the signer is not an owner of the Safe.
    * @throws {NoSuchElementError} If no proposal exists for the given id.
    * @throws {HashMismatchError} If the proposal returned by the coordinator does not hash to the requested id.
+   * @throws {ValueError} If the proposal is for another Safe than this account.
    */
   async approveProposal (proposalId) {
     await this.validateSignerIsOwner()
@@ -348,7 +349,7 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
     }
 
     const userOp = this._rebuildUserOperation(safeOperationResponse.userOperation)
-    this._verifyProposalId(proposalId, userOp)
+    await this._verifyProposalId(proposalId, userOp)
 
     const { domain, types, messageValue } = this._getProposalTypedData(userOp)
     const signature = await this._signTypedData({ domain, types, message: messageValue })
@@ -370,6 +371,7 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
    * @throws {NoSuchElementError} If no proposal exists for the given id.
    * @throws {ValueError} If the original proposal has no nonce to reuse.
    * @throws {HashMismatchError} If the proposal returned by the coordinator does not hash to the requested id.
+   * @throws {ValueError} If the proposal is for another Safe than this account.
    * @throws {ValueError} If the estimated fee exceeds the configured `transactionMaxFee`.
    * @throws {ValueError} If `transactionMaxFee` is set and the operation pays a non-zero fee in another payment mode or paymaster token than configured.
    * @throws {Error} If `transactionMaxFee` is set and the paymaster reports AA50 (the Safe cannot repay the paymaster).
@@ -389,7 +391,7 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
     }
 
     const userOp = this._rebuildUserOperation(safeOperationResponse.userOperation)
-    this._verifyProposalId(proposalId, userOp)
+    await this._verifyProposalId(proposalId, userOp)
 
     const safeAddress = await this.getAddress()
     const rejectionTx = {
@@ -414,6 +416,7 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
    * @throws {NoSuchElementError} If no proposal exists for the given id.
    * @throws {ValueError} If the proposal does not have enough confirmations to meet the threshold.
    * @throws {HashMismatchError} If the proposal returned by the coordinator does not hash to the requested id.
+   * @throws {ValueError} If the proposal is for another Safe than this account.
    * @throws {MaximumFeeExceededError} If the account configuration sets `transactionMaxFee` and the fee of the proposal exceeds it.
    * @throws {ValueError} If the account configuration sets `transactionMaxFee` and the proposal pays a non-zero fee in another payment mode or paymaster token than the account.
    * @throws {AbstractionKitError} If the operation uses a paymaster whose data cannot be decoded and the account is
@@ -756,7 +759,7 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
     }
 
     const userOp = this._rebuildUserOperation(safeOperationResponse.userOperation)
-    this._verifyProposalId(proposalId, userOp)
+    await this._verifyProposalId(proposalId, userOp)
 
     userOp.signature = this._aggregateSignatures(safeOperationResponse)
 
@@ -788,9 +791,15 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
   }
 
   /** @private */
-  _verifyProposalId (proposalId, userOp) {
+  async _verifyProposalId (proposalId, userOp) {
     if (this._getProposalId(userOp) !== proposalId) {
       throw new HashMismatchError(`Proposal returned by the coordinator does not hash to the requested id: ${proposalId}`)
+    }
+
+    const safeAddress = await this.getAddress()
+
+    if (!isAddress(userOp.sender) || getAddress(userOp.sender) !== getAddress(safeAddress)) {
+      throw new ValueError(`Proposal ${proposalId} is for another Safe (${userOp.sender}), not this account (${safeAddress}).`)
     }
   }
 
