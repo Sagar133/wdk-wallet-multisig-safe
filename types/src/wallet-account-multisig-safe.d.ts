@@ -179,9 +179,10 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
      *
      * @param {string} proposalId - The Safe operation hash to approve
      * @returns {Promise<MultisigProposal & MultisigInteractionResult>} Approval result
-     * @throws {Error} If the signer is not an owner of the Safe.
-     * @throws {Error} If no proposal exists for the given id.
-     * @throws {Error} If the proposal returned by the coordinator does not hash to the requested id.
+     * @throws {InvalidSignerError} If the signer is not an owner of the Safe.
+     * @throws {NoSuchElementError} If no proposal exists for the given id.
+     * @throws {HashMismatchError} If the proposal returned by the coordinator does not hash to the requested id.
+     * @throws {ValueError} If the proposal is for another Safe than this account.
      */
     approveProposal(proposalId: string): Promise<MultisigProposal & MultisigInteractionResult>;
     /**
