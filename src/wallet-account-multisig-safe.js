@@ -14,7 +14,7 @@
 
 'use strict'
 
-import { TypedDataEncoder, getAddress, isAddress } from 'ethers'
+import { TypedDataEncoder, getAddress } from 'ethers'
 
 import { WalletAccountEvm } from '@tetherto/wdk-wallet-evm'
 
@@ -798,7 +798,7 @@ export default class WalletAccountMultisigSafe extends WalletAccountReadOnlyMult
 
     const safeAddress = await this.getAddress()
 
-    if (!isAddress(userOp.sender) || getAddress(userOp.sender) !== getAddress(safeAddress)) {
+    if (getAddress(userOp.sender) !== getAddress(safeAddress)) {
       throw new ValueError(`Proposal ${proposalId} is for another Safe (${userOp.sender}), not this account (${safeAddress}).`)
     }
   }

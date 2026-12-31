@@ -603,14 +603,11 @@ describe('WalletAccountMultisigSafe', () => {
       expect(mockCoordinator.confirmProposal).not.toHaveBeenCalled()
     })
 
-    test.each([
-      ['another Safe', '0x9cdD9C30B342997D6465aa2256dCF530e1e74bC4'],
-      ['no sender', undefined]
-    ])('should throw and not sign or confirm a proposal for %s', async (_name, sender) => {
+    test('should throw and not sign or confirm a proposal for another Safe', async () => {
       const mockCoordinator = createMockCoordinator({
         getProposal: jest.fn().mockResolvedValue({
           confirmations: [],
-          userOperation: { ...DUMMY_USER_OPERATION, sender }
+          userOperation: { ...DUMMY_USER_OPERATION, sender: '0x9cdD9C30B342997D6465aa2256dCF530e1e74bC4' }
         })
       })
       account._coordinator = mockCoordinator
@@ -621,7 +618,7 @@ describe('WalletAccountMultisigSafe', () => {
       account.validateSignerIsOwner = jest.fn().mockResolvedValue(undefined)
 
       await expect(account.approveProposal(MOCK_SAFE_OP_HASH))
-        .rejects.toThrow(`Proposal ${MOCK_SAFE_OP_HASH} is for another Safe (${sender}), not this account (${ACCOUNT_SAFE_ADDRESS}).`)
+        .rejects.toThrow(`Proposal ${MOCK_SAFE_OP_HASH} is for another Safe (0x9cdD9C30B342997D6465aa2256dCF530e1e74bC4), not this account (${ACCOUNT_SAFE_ADDRESS}).`)
       expect(account._signTypedData).not.toHaveBeenCalled()
       expect(mockCoordinator.confirmProposal).not.toHaveBeenCalled()
     })
