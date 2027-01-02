@@ -600,7 +600,7 @@ describe('WalletAccountReadOnlyMultisigSafe', () => {
         const promise = createTokenAccount().quoteSendTransaction(TRANSACTION)
 
         await expect(promise).rejects.toThrow(ConfigurationError)
-        await expect(promise).rejects.toThrow(`The paymaster RPC returned ${ZERO_ADDRESS}, which is not a known token paymaster. Set the 'paymasterAddress' option for a custom deployment.`)
+        await expect(promise).rejects.toThrow("The paymaster RPC returned no paymaster, which is not a known token paymaster. Set the 'paymasterAddress' option for a custom deployment.")
       })
 
       test('should accept a known token paymaster deployment', async () => {

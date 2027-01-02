@@ -14,7 +14,7 @@
 
 'use strict'
 
-import { concat, keccak256, toUtf8Bytes, hashMessage, Interface, JsonRpcProvider } from 'ethers'
+import { concat, keccak256, toUtf8Bytes, hashMessage, Interface, JsonRpcProvider, ZeroAddress } from 'ethers'
 
 import { WalletAccountReadOnly, NoSuchElementError, ValueError } from '@tetherto/wdk-wallet'
 
@@ -999,6 +999,8 @@ export default class WalletAccountReadOnlyMultisigSafe extends WalletAccountRead
 
     if (mode === PaymasterMode.TOKEN) {
       await this._verifyTokenPaymaster(sponsoredOp, config)
+    } else if (!WalletAccountReadOnlyMultisigSafe._hasPaymaster(sponsoredOp)) {
+      throw new ConfigurationError('The paymaster RPC returned no paymaster for the sponsored user operation.')
     }
 
     return { userOp: sponsoredOp, tokenQuote: result.tokenQuote }
@@ -1062,7 +1064,10 @@ export default class WalletAccountReadOnlyMultisigSafe extends WalletAccountRead
 
   /** @private */
   static _hasPaymaster (userOperation) {
-    return userOperation.paymasterAndData !== undefined && userOperation.paymasterAndData !== '0x'
+    const { paymasterAndData } = userOperation
+
+    // EntryPoint v0.6 treats the zero address as no paymaster, so the Safe pays.
+    return paymasterAndData !== undefined && paymasterAndData !== '0x' && paymasterAndData.slice(0, 42) !== ZeroAddress
   }
 
   /** @private */

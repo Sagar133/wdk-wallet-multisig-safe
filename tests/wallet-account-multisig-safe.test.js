@@ -1373,6 +1373,22 @@ describe('WalletAccountMultisigSafe', () => {
         expect(result.status).toBe('pending')
         expect(coordinator.submitProposal.mock.calls[0][1].userOperation.paymasterAndData).toBe(WRONG_PAYMASTER + PAYMASTER_DATA)
       })
+
+      test.each([
+        ['no paymaster', '0x'],
+        ['the zero address', '0x' + '00'.repeat(20) + PAYMASTER_DATA]
+      ])('should not sign or submit a sponsored proposal when the paymaster RPC returns %s', async (_, paymasterAndData) => {
+        mockPaymasterResult({ ...DUMMY_USER_OPERATION, paymasterAndData })
+        const sponsoredAccount = createPaymasterAccount({ isSponsored: true, transactionMaxFee: 1n })
+        const signTypedData = jest.spyOn(sponsoredAccount, '_signTypedData')
+
+        const promise = sponsoredAccount.propose(TRANSACTION, { autoExecute: true })
+
+        await expect(promise).rejects.toThrow(ConfigurationError)
+        await expect(promise).rejects.toThrow('The paymaster RPC returned no paymaster for the sponsored user operation.')
+        expect(signTypedData).not.toHaveBeenCalled()
+        expect(coordinator.submitProposal).not.toHaveBeenCalled()
+      })
     })
   })
 
